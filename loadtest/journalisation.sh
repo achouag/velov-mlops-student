@@ -11,7 +11,8 @@
 #
 # L'API de mesure remplace le service api du compose sur son réseau (alias api) : elle joint la base
 # comme le service normal et Prometheus la lit. Bornée à 1 cœur, comme le worker unique de la VM.
-# Variables : CONFIGS (défaut "A B C"), PALIERS, DUREE, WARMUP (transmises à paliers.sh).
+# Variables : CONFIGS (défaut "A B C"), PALIERS, DUREE, WARMUP (transmises à paliers.sh),
+# RUN pour une répétition sans écraser la précédente (résultats dans results/journalisation_<RUN>_<config>).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 set -a; . ./.env; set +a
@@ -48,8 +49,9 @@ for cfg in $CONFIGS; do
   docker run -d --rm --name velov-mesure --network "$NET" --network-alias api --cpus 1 \
     -p "127.0.0.1:$PORT:8000" -e MODEL_DIR=/app/models "${env[@]}" "$IMAGE" > /dev/null
   until curl -fs "localhost:$PORT/ready" > /dev/null; do sleep 1; done
-  ./loadtest/paliers.sh "http://127.0.0.1:$PORT" "journalisation_$cfg"
-  [ "$cfg" != A ] && trace_check "results/journalisation_$cfg"
+  prefix="journalisation_${RUN:+${RUN}_}$cfg"
+  ./loadtest/paliers.sh "http://127.0.0.1:$PORT" "$prefix"
+  [ "$cfg" != A ] && trace_check "results/$prefix"
   docker stop velov-mesure > /dev/null
   while docker ps -a --format '{{.Names}}' | grep -qx velov-mesure; do sleep 1; done
 done

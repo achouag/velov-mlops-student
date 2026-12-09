@@ -147,8 +147,8 @@ python -m velov.replay --url https://192.168.1.2xx --cacert certs/velov.crt --sc
 
 ### Rendu TP6 du binôme (télétravail, sans VM)
 
-Sans accès à la VM, tout tourne sur le poste, comme le prévoit le repli du TP6. Ce qui est vérifié,
-avec la commande qui le prouve :
+Sans accès à la VM, toute la stack tourne sur le poste (Docker Desktop), `<hôte>` = `127.0.0.1`,
+certificat créé par `./scripts/make_cert.sh 127.0.0.1`. Ce qui est vérifié, avec la commande qui le prouve :
 
 | Livrable | Preuve | Résultat |
 |---|---|---|
@@ -156,6 +156,13 @@ avec la commande qui le prouve :
 | Seau `le="0.2"` pour `/v1/predict` | même `curl`, `grep 'le="0.2"'` | présent |
 | Règles d'alerte (`alerts.yml`) | `promtool check rules` puis `promtool test rules alerts_test.yml` (image `prom/prometheus:v3.13.5`) | `SUCCESS: 4 rules found` puis `SUCCESS` |
 | `velov.monitor` | `velov.replay` (normal, froid, demenagement) contre uvicorn + SQLite, puis `python -m velov.monitor --db sqlite:///data/predictions.db` | codes de sortie 0, 0, 1 ; chiffres en model card, section 8 |
+| Étape 1 : HTTPS par le proxy | les appels du runbook, section 3 | `301`, code curl `60`, `200`, `404`, `502` ; port 8000 fermé (code curl `7`) ; `certs/` ignoré par git |
+| Étape 2 : Prometheus lit l'API | `curl -s localhost:9090/api/v1/targets` | `velov-api` up |
+| `ApiInjoignable` en vrai | `docker compose stop api`, puis page Alerts | pending après 25 s, firing après 97 s |
+| `LatenceHorsSLO` en vrai | palier de 100 usagers (extension) | SLI tombé à 0,66, alerte firing |
+| Étape 3 : tableau provisionné | `docker compose rm -sf grafana && docker volume rm velov_grafanadata && docker compose up -d grafana` | « Vélo'v API » revient dans le dossier Velov, 4 panneaux |
+| Étape 4 sur PostgreSQL | `velov.replay` via `https://127.0.0.1`, puis `velov.monitor --db postgresql+psycopg://...@127.0.0.1:5432/velov` | mêmes chiffres qu'en SQLite (ratio 0,72) |
+| Extension : coût de la journalisation | `./loadtest/journalisation.sh` puis `python loadtest/summary.py results/journalisation_B --markdown` | tableau et lecture dans [docs/extension.md](docs/extension.md) ; décision dans l'ADR-0004 |
 | Tests | `pytest` | 51 passés, 1 ignoré |
 
 Commandes du test local de l'étape 4 :

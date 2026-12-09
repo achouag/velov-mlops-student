@@ -14,13 +14,15 @@ le 09/12/2026.
 | `tests/test_api.py` | tests `/metrics` et modes de journalisation |
 | `docs/model_card.md` (section 8), `docs/runbook.md` (sections 3, 4, 8) | rédaction à partir des sorties mesurées |
 | `docs/extension.md`, `docs/point_projet.md` | rédaction de la fiche et des notes de point projet |
+| `loadtest/journalisation.sh`, `loadtest/trace_check.py` | protocole de mesure de l'extension et contrôle de traçabilité |
+| `docs/adr/0004-journalisation.md` | rédaction de la décision à partir des mesures |
 
 ## Ce que le binôme a fait ou vérifié
 
 - Choix de l'extension et de son périmètre.
 - Relecture de chaque fichier ci-dessus, pour pouvoir l'expliquer à l'oral sans support.
-- Les chiffres de la model card viennent d'exécutions réelles (`velov.replay` puis `velov.monitor`),
-  pas de l'IA.
+- Les chiffres de la model card et de l'extension viennent d'exécutions réelles (`velov.replay`,
+  `velov.monitor`, `loadtest/journalisation.sh`), pas de l'IA.
 
 ## Règles respectées
 
