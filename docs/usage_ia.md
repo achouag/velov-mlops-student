@@ -12,6 +12,7 @@ le 09/12/2026.
 | `docker/grafana/dashboards/velov.json` | tableau de bord en quatre panneaux, écrit en JSON |
 | `src/velov/monitor.py`, `tests/test_monitor.py` | module de surveillance et ses tests |
 | `tests/test_api.py` | tests `/metrics` et modes de journalisation |
+| `src/velov/api/storage.py`, `tests/test_storage.py` | `BatchWriter` : écriture par lots (`LOG_MODE=batch`, extension niveau 2) et ses tests |
 | `docs/model_card.md` (section 8), `docs/runbook.md` (sections 3, 4, 8) | rédaction à partir des sorties mesurées |
 | `docs/extension.md`, `docs/point_projet.md` | rédaction de la fiche et des notes de point projet |
 | `loadtest/journalisation.sh`, `loadtest/trace_check.py` | protocole de mesure de l'extension et contrôle de traçabilité |

@@ -43,7 +43,7 @@ reçoit `certs/velov.crt`, jamais la clé. Les cinq appels de contrôle :
 | Le conteneur redémarre en boucle | | | |
 | Latence élevée | | | |
 | Alerte `ApiInjoignable` (page) | Conteneur API arrêté ou en échec ; `/metrics` absent si l'image n'a pas été reconstruite | `docker compose ps` ; page Targets : `connection refused` = API arrêtée, `404` = image sans instrumentation | `docker compose up -d --build api`, puis vérifier Targets UP |
-| Alerte `LatenceHorsSLO` (ticket) | Moins de 95 % des `/v1/predict` sous 200 ms pendant 5 min : CPU saturé ou attente en file | Panneau SLI de Grafana ; comparer `X-Process-Time-Ms` et la latence client (section 6) | Section 6 : workers si cœurs libres ; sinon réduire la charge ou revenir à la version précédente (section 5) |
+| Alerte `LatenceHorsSLO` (ticket) | Moins de 95 % des `/v1/predict` sous 200 ms pendant 5 min : CPU saturé ou attente en file | Panneau SLI de Grafana ; comparer `X-Process-Time-Ms` et la latence client (section 6) | Si la journalisation est synchrone : `LOG_MODE=batch docker compose up -d api` (ADR-0004, environ 10 % de débit rendu). Ensuite section 6 : workers si cœurs libres ; sinon réduire la charge ou revenir à la version précédente (section 5) |
 | Alerte `Erreurs5xx` (page) | Plus de 1 % de 5xx sur `/v1/predict` pendant 5 min | `docker compose logs api --since 10m` : exception de chargement, base, mémoire | Cause dans les logs ; si elle suit un déploiement, retour arrière immédiat (section 5, point 3) |
 
 ## 5. Déployer une nouvelle version du modèle (EX-18)

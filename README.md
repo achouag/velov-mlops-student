@@ -162,7 +162,7 @@ certificat créé par `./scripts/make_cert.sh 127.0.0.1`. Ce qui est vérifié, 
 | `LatenceHorsSLO` en vrai | palier de 100 usagers (extension) | SLI tombé à 0,66, alerte firing |
 | Étape 3 : tableau provisionné | `docker compose rm -sf grafana && docker volume rm velov_grafanadata && docker compose up -d grafana` | « Vélo'v API » revient dans le dossier Velov, 4 panneaux |
 | Étape 4 sur PostgreSQL | `velov.replay` via `https://127.0.0.1`, puis `velov.monitor --db postgresql+psycopg://...@127.0.0.1:5432/velov` | mêmes chiffres qu'en SQLite (ratio 0,72) |
-| Extension : coût de la journalisation | `./loadtest/journalisation.sh` puis `python loadtest/summary.py results/journalisation_B --markdown` | tableau et lecture dans [docs/extension.md](docs/extension.md) ; décision dans l'ADR-0004 |
+| Extension niveau 2 : coût de la journalisation | `./loadtest/journalisation.sh` (A, B, C, D) puis `python loadtest/summary.py results/journalisation_D --markdown` | tableau et lecture dans [docs/extension.md](docs/extension.md) ; décision dans l'ADR-0004 |
 | Tests | `pytest` | 51 passés, 1 ignoré |
 
 Commandes du test local de l'étape 4 :
@@ -191,9 +191,9 @@ src/velov/
   promote.py       règle de promotion challenger / champion (S4)
   export.py        version du registre -> models/ avant le build (S4)
   retrain.py       réentraînement : entraîner, enregistrer, décider (S4)
-  api/main.py      FastAPI : /health, /ready, /v1/model, /v1/predict, /v1/predict/batch, /metrics ; LOG_MODE sync ou background
+  api/main.py      FastAPI : /health, /ready, /v1/model, /v1/predict, /v1/predict/batch, /metrics ; LOG_MODE sync, background ou batch
   api/schemas.py   contrat d'entrée / sortie (Pydantic)
-  api/storage.py   journalisation des prédictions (S2)
+  api/storage.py   journalisation des prédictions (S2) ; écriture par lots, BatchWriter (extension)
   replay.py        rejoue une semaine d'observations contre l'API (S6)
   monitor.py       dérive Evidently et MAE réelle face à la persistance, code de sortie 1 si alerte (S6)
 tests/             pytest (features, API, ingestion, contrat, qualité du modèle, registre, ONNX)

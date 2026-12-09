@@ -1,0 +1,7 @@
+date_utc=2026-12-09T18:27:31Z
+host=http://127.0.0.1:8001
+paliers=10 25 50 100 duree=1m warmup=30s
+commit=16dacab
+poste_coeurs=10
+locust=locust 2.47.0 from /Users/adamchouag/Docs/YNOV/M2/Industrialisation-IA-Cloud/projet/.venv/lib/python3.12/site-packages/locust (Python 3.12.15)
+model={"status":"ready","model_version":"0.1.0"}
