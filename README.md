@@ -145,6 +145,30 @@ pip install -r requirements-monitoring.txt
 python -m velov.replay --url https://192.168.1.2xx --cacert certs/velov.crt --scenario normal
 ```
 
+### Rendu TP6 du binôme (télétravail, sans VM)
+
+Sans accès à la VM, tout tourne sur le poste, comme le prévoit le repli du TP6. Ce qui est vérifié,
+avec la commande qui le prouve :
+
+| Livrable | Preuve | Résultat |
+|---|---|---|
+| API instrumentée (`main.py`) | `pytest tests/test_api.py` ; `curl -s localhost:8000/metrics \| grep velov_model_info` | test vert ; `velov_model_info{format="joblib",model_version="0.1.0"} 1.0` |
+| Seau `le="0.2"` pour `/v1/predict` | même `curl`, `grep 'le="0.2"'` | présent |
+| Règles d'alerte (`alerts.yml`) | `promtool check rules` puis `promtool test rules alerts_test.yml` (image `prom/prometheus:v3.13.5`) | `SUCCESS: 4 rules found` puis `SUCCESS` |
+| `velov.monitor` | `velov.replay` (normal, froid, demenagement) contre uvicorn + SQLite, puis `python -m velov.monitor --db sqlite:///data/predictions.db` | codes de sortie 0, 0, 1 ; chiffres en model card, section 8 |
+| Tests | `pytest` | 51 passés, 1 ignoré |
+
+Commandes du test local de l'étape 4 :
+
+```bash
+DATABASE_URL=sqlite:///data/predictions.db uvicorn velov.api.main:app --port 8010
+python -m velov.replay --url http://127.0.0.1:8010 --scenario normal
+python -m velov.monitor --db sqlite:///data/predictions.db --out reports/normal
+```
+
+Extension : [docs/extension.md](docs/extension.md). Point projet : [docs/point_projet.md](docs/point_projet.md).
+Usage de l'IA : [docs/usage_ia.md](docs/usage_ia.md).
+
 ## Structure
 
 ```
@@ -160,9 +184,11 @@ src/velov/
   promote.py       règle de promotion challenger / champion (S4)
   export.py        version du registre -> models/ avant le build (S4)
   retrain.py       réentraînement : entraîner, enregistrer, décider (S4)
-  api/main.py      FastAPI : /health, /ready, /v1/model, /v1/predict, /v1/predict/batch
+  api/main.py      FastAPI : /health, /ready, /v1/model, /v1/predict, /v1/predict/batch, /metrics ; LOG_MODE sync ou background
   api/schemas.py   contrat d'entrée / sortie (Pydantic)
   api/storage.py   journalisation des prédictions (S2)
+  replay.py        rejoue une semaine d'observations contre l'API (S6)
+  monitor.py       dérive Evidently et MAE réelle face à la persistance, code de sortie 1 si alerte (S6)
 tests/             pytest (features, API, ingestion, contrat, qualité du modèle, registre, ONNX)
 loadtest/          test de charge Locust, paliers, résumé (S5)
 scripts/           benchmarks de latence et de quantization (S5), release, fixtures

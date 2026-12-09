@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 
@@ -101,3 +102,37 @@ def test_predictions_are_logged_when_database_configured(model_dir, tmp_path, mo
         assert c.post("/v1/predict", json=valid_payload).status_code == 200
     with create_engine(db_url).connect() as conn:
         assert conn.execute(text("SELECT COUNT(*) FROM predictions")).scalar_one() == 1
+
+
+def test_metrics_expose_model_version_and_slo_bucket(client, valid_payload):
+    """S6 : Prometheus doit lire la version servie et compter les /v1/predict sous 200 ms."""
+    assert client.post("/v1/predict", json=valid_payload).status_code == 200
+    body = client.get("/metrics").text
+    assert 'velov_model_info{format="joblib",model_version="0.0.0-test"} 1.0' in body
+    assert 'http_request_duration_seconds_bucket{handler="/v1/predict",le="0.2",method="POST"}' in body
+    assert 'http_requests_total{handler="/v1/predict",method="POST",status="2xx"}' in body
+
+
+def test_predictions_are_logged_in_background_mode(model_dir, tmp_path, monkeypatch, valid_payload):
+    """Extension : en LOG_MODE=background, la ligne est écrite après la réponse, mais elle est écrite (EX-08)."""
+    db_url = f"sqlite:///{tmp_path / 'preds.db'}"
+    monkeypatch.setenv("MODEL_DIR", str(model_dir))
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    monkeypatch.setenv("LOG_MODE", "background")
+    from velov.api.main import app
+
+    with TestClient(app) as c:
+        assert c.post("/v1/predict", json=valid_payload).status_code == 200
+        assert c.post("/v1/predict/batch", json={"items": [valid_payload, valid_payload]}).status_code == 200
+    with create_engine(db_url).connect() as conn:
+        assert conn.execute(text("SELECT COUNT(*) FROM predictions")).scalar_one() == 3
+
+
+def test_unknown_log_mode_refuses_to_start(model_dir, monkeypatch):
+    monkeypatch.setenv("MODEL_DIR", str(model_dir))
+    monkeypatch.setenv("LOG_MODE", "async")
+    from velov.api.main import app
+
+    with pytest.raises(ValueError, match="LOG_MODE"):
+        with TestClient(app):
+            pass

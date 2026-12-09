@@ -1,11 +1,9 @@
 # Règles d'alerte de l'API (S6). Vérifier après chaque modification :
 #   docker compose exec prometheus promtool check rules /etc/prometheus/alerts.yml
+#   docker compose exec prometheus promtool test rules /etc/prometheus/alerts_test.yml
 #   docker compose restart prometheus
 #
-# Fournie : ApiInjoignable. À écrire au TP6, étape 2 (S6 · 15) :
-#   - la règle d'enregistrement velov:latence_sli:ratio_rate5m (part des /v1/predict sous 200 ms) ;
-#   - LatenceHorsSLO (SLI sous 0,95 pendant 5 min) ;
-#   - Erreurs5xx (plus de 1 % de 5xx sur /v1/predict pendant 5 min).
+# SLO du runbook (section 6) : 95 % des /v1/predict en moins de 200 ms, moins de 1 % d'erreurs.
 groups:
   - name: velov-api
     rules:
@@ -15,3 +13,32 @@ groups:
         labels: {severity: page}
         annotations:
           summary: "Prometheus ne joint plus l'API depuis 1 min"
+
+      # SLI de latence : part des /v1/predict servies en moins de 200 ms, sur 5 min.
+      # Possible seulement parce que l'API déclare un seau le="0.2" (main.py, LATENCY_BUCKETS).
+      # Enregistrée une fois ici, relue par l'alerte et par Grafana : une seule définition du SLI.
+      - record: velov:latence_sli:ratio_rate5m
+        expr: |
+          sum(rate(http_request_duration_seconds_bucket{handler="/v1/predict", le="0.2"}[5m]))
+          /
+          sum(rate(http_request_duration_seconds_count{handler="/v1/predict"}[5m]))
+
+      - alert: LatenceHorsSLO
+        expr: velov:latence_sli:ratio_rate5m < 0.95
+        for: 5m
+        labels: {severity: ticket}
+        annotations:
+          summary: "Moins de 95 % des /v1/predict sous 200 ms depuis 5 min ({{ $value | humanizePercentage }})"
+          runbook: "docs/runbook.md, section 4, ligne « Latence élevée »"
+
+      - alert: Erreurs5xx
+        expr: |
+          sum(rate(http_requests_total{handler="/v1/predict", status="5xx"}[5m]))
+          /
+          sum(rate(http_requests_total{handler="/v1/predict"}[5m]))
+          > 0.01
+        for: 5m
+        labels: {severity: page}
+        annotations:
+          summary: "Plus de 1 % de 5xx sur /v1/predict depuis 5 min ({{ $value | humanizePercentage }})"
+          runbook: "docs/runbook.md, section 4"

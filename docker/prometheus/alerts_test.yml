@@ -1,0 +1,75 @@
+# Tests unitaires des règles (S6) : séries fabriquées, on vérifie qui sonne et quand.
+#   docker compose exec prometheus promtool test rules /etc/prometheus/alerts_test.yml
+# Notation des séries : '0+50x20' = part de 0, +50 à chaque minute, 20 fois.
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # 50 requêtes sur 100 sous 200 ms : SLI à 0,5, sous le seuil de 0,95 -> LatenceHorsSLO sonne.
+  - interval: 1m
+    input_series:
+      - series: 'http_request_duration_seconds_bucket{handler="/v1/predict",le="0.2",method="POST"}'
+        values: '0+50x20'
+      - series: 'http_request_duration_seconds_count{handler="/v1/predict",method="POST"}'
+        values: '0+100x20'
+    promql_expr_test:
+      - expr: velov:latence_sli:ratio_rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'velov:latence_sli:ratio_rate5m'
+            value: 0.5
+    alert_rule_test:
+      # Condition vraie depuis moins de 5 min (for: 5m) : encore pending, donc rien n'est attendu.
+      - eval_time: 3m
+        alertname: LatenceHorsSLO
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: LatenceHorsSLO
+        exp_alerts:
+          - exp_labels: {severity: ticket}
+            exp_annotations:
+              summary: "Moins de 95 % des /v1/predict sous 200 ms depuis 5 min (50%)"
+              runbook: "docs/runbook.md, section 4, ligne « Latence élevée »"
+
+  # 99 requêtes sur 100 sous 200 ms : SLO tenu -> aucune alerte de latence.
+  - interval: 1m
+    input_series:
+      - series: 'http_request_duration_seconds_bucket{handler="/v1/predict",le="0.2",method="POST"}'
+        values: '0+99x20'
+      - series: 'http_request_duration_seconds_count{handler="/v1/predict",method="POST"}'
+        values: '0+100x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: LatenceHorsSLO
+        exp_alerts: []
+
+  # 5 réponses 5xx sur 100 : 5 % d'erreurs, au-dessus de 1 % -> Erreurs5xx sonne.
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_total{handler="/v1/predict",method="POST",status="2xx"}'
+        values: '0+95x20'
+      - series: 'http_requests_total{handler="/v1/predict",method="POST",status="5xx"}'
+        values: '0+5x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: Erreurs5xx
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: "Plus de 1 % de 5xx sur /v1/predict depuis 5 min (5%)"
+              runbook: "docs/runbook.md, section 4"
+
+  # API arrêtée : up vaut 0 -> ApiInjoignable sonne après 1 min.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="velov-api",instance="api:8000"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ApiInjoignable
+        exp_alerts:
+          - exp_labels: {severity: page, job: velov-api, instance: "api:8000"}
+            exp_annotations:
+              summary: "Prometheus ne joint plus l'API depuis 1 min"

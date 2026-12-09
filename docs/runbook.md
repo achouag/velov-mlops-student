@@ -20,7 +20,21 @@
 |---|---|---|
 | Le process répond | `curl -s http://<hôte>:8000/health` | `{"status":"ok"}` |
 | Le modèle est chargé | `curl -s http://<hôte>:8000/ready` | HTTP 200 + version |
-| | | |
+
+Depuis S6, l'API n'est joignable que par le proxy, en HTTPS. Le certificat est auto-signé : le client
+reçoit `certs/velov.crt`, jamais la clé. Les cinq appels de contrôle :
+
+| Vérification | Commande | Résultat attendu |
+|---|---|---|
+| HTTP redirige vers HTTPS | `curl -s -o /dev/null -w '%{http_code}\n' http://<hôte>/ready` | `301` |
+| Certificat inconnu refusé | `curl -s https://<hôte>/ready; echo $?` | code de sortie curl `60` |
+| API en HTTPS | `curl -s -o /dev/null -w '%{http_code}\n' --cacert certs/velov.crt https://<hôte>/ready` | `200` |
+| Métriques fermées au réseau | `curl -s -o /dev/null -w '%{http_code}\n' --cacert certs/velov.crt https://<hôte>/metrics` | `404` |
+| API arrêtée, proxy vivant | `docker compose stop api`, puis l'appel HTTPS ci-dessus, puis `docker compose start api` | `502` |
+| Port 8000 fermé | `curl -s -m 3 http://<hôte>:8000/health; echo $?` | code de sortie non nul |
+| Prometheus lit l'API | `http://<hôte>:9090/targets` | `velov-api` UP |
+| Règles valides et testées | `docker compose exec prometheus promtool check rules /etc/prometheus/alerts.yml` puis `promtool test rules /etc/prometheus/alerts_test.yml` | `SUCCESS` deux fois |
+| Modèle sous surveillance | `python -m velov.monitor --db "$DATABASE_URL" --out reports/` | code de sortie 0 |
 
 ## 4. Incidents connus
 | Symptôme | Cause probable | Diagnostic | Action |
@@ -28,6 +42,9 @@
 | `/ready` renvoie 503 | | | |
 | Le conteneur redémarre en boucle | | | |
 | Latence élevée | | | |
+| Alerte `ApiInjoignable` (page) | Conteneur API arrêté ou en échec ; `/metrics` absent si l'image n'a pas été reconstruite | `docker compose ps` ; page Targets : `connection refused` = API arrêtée, `404` = image sans instrumentation | `docker compose up -d --build api`, puis vérifier Targets UP |
+| Alerte `LatenceHorsSLO` (ticket) | Moins de 95 % des `/v1/predict` sous 200 ms pendant 5 min : CPU saturé ou attente en file | Panneau SLI de Grafana ; comparer `X-Process-Time-Ms` et la latence client (section 6) | Section 6 : workers si cœurs libres ; sinon réduire la charge ou revenir à la version précédente (section 5) |
+| Alerte `Erreurs5xx` (page) | Plus de 1 % de 5xx sur `/v1/predict` pendant 5 min | `docker compose logs api --since 10m` : exception de chargement, base, mémoire | Cause dans les logs ; si elle suit un déploiement, retour arrière immédiat (section 5, point 3) |
 
 ## 5. Déployer une nouvelle version du modèle (EX-18)
 Stratégie : **shadow, puis bascule**. Une seule VM, un seul conteneur API : pas de répartiteur
@@ -54,3 +71,25 @@ pour un canary. Le challenger est d'abord évalué sur le trafic réel, sans ser
 
 ## 7. Contacts et escalade
 -
+
+## 8. Dérive détectée
+
+Déclencheur : `velov.monitor` sort avec le code 1. Une dérive seule ne déclenche rien : il faut que
+l'erreur réelle se dégrade (seuils et justification : model card, section 8).
+
+1. Lire `reports/monitor.json` : quelle condition a sonné, le ratio global ou des stations pires que la
+   persistance ? Quelles colonnes dérivent ?
+2. Écarter un artefact de mesure avant d'accuser le modèle :
+   - pas de test de charge resté dans `predictions` :
+     `SELECT model_version, min(observed_at), max(observed_at), count(*) FROM predictions GROUP BY 1;`
+   - le modèle servi (`/v1/model`, champ `data.path`) a été entraîné sur les mêmes données que celles
+     passées à `--data`.
+3. Ratio global seul au-dessus de 0,85, sans station isolée : changement général (météo, saison).
+   Réentraîner sur les données récentes avec `python -m velov.train --version <x.y.z> --register`.
+4. Groupe de stations pires que la persistance : changement local (travaux, déménagement, nouvelle
+   station). Vérifier avec l'exploitant avant de réentraîner. Un réentraînement sur une période qui
+   mélange l'ancien et le nouveau comportement peut aussi échouer : attendre quelques jours de données
+   nouvelles si besoin.
+5. Le nouveau modèle ne remplace le champion que par la règle de promotion
+   (`python -m velov.promote`, EX-14), puis par la stratégie de la section 5 (shadow, puis bascule).
+6. Relancer `velov.monitor` la semaine suivante pour vérifier le retour sous les seuils.
