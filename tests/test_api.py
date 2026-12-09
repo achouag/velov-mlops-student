@@ -136,3 +136,18 @@ def test_unknown_log_mode_refuses_to_start(model_dir, monkeypatch):
     with pytest.raises(ValueError, match="LOG_MODE"):
         with TestClient(app):
             pass
+
+
+def test_predictions_are_logged_in_batch_mode(model_dir, tmp_path, monkeypatch, valid_payload):
+    """Extension niveau 2 : en LOG_MODE=batch, l'arrêt propre écrit les lignes restées en file (EX-08)."""
+    db_url = f"sqlite:///{tmp_path / 'preds.db'}"
+    monkeypatch.setenv("MODEL_DIR", str(model_dir))
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    monkeypatch.setenv("LOG_MODE", "batch")
+    from velov.api.main import app
+
+    with TestClient(app) as c:
+        assert c.post("/v1/predict", json=valid_payload).status_code == 200
+        assert c.post("/v1/predict/batch", json={"items": [valid_payload, valid_payload]}).status_code == 200
+    with create_engine(db_url).connect() as conn:
+        assert conn.execute(text("SELECT COUNT(*) FROM predictions")).scalar_one() == 3

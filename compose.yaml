@@ -15,7 +15,7 @@ services:
     environment:
       MODEL_DIR: /app/models
       LOG_LEVEL: INFO
-      # sync (défaut) ou background : extension, docs/extension.md
+      # sync (défaut), background ou batch : extension, docs/extension.md
       LOG_MODE: ${LOG_MODE:-sync}
       DATABASE_URL: postgresql+psycopg://velov:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant, voir .env.example}@db:5432/velov
     depends_on:

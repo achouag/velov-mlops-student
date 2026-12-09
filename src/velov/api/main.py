@@ -16,7 +16,8 @@ Configuration (variables d'environnement, jamais en dur dans le code) :
     MODEL_FORMAT  joblib (défaut) ou onnx, après python -m velov.export_onnx (S5)
     DATABASE_URL  optionnel ; si défini, chaque prédiction est journalisée (S2)
     LOG_MODE      sync (défaut) : écriture en base avant la réponse ; background : après l'envoi de la
-                  réponse, en BackgroundTasks (extension, docs/extension.md)
+                  réponse, en BackgroundTasks ; batch : file et écriture par lots dans un thread
+                  (extension, docs/extension.md)
 
 Lancement :
     uvicorn velov.api.main:app --host 0.0.0.0 --port 8000
@@ -53,8 +54,8 @@ logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s %(
 logger = logging.getLogger("velov.api")
 
 # État du service, rempli au démarrage.
-STATE: dict = {"model": None, "metadata": None, "engine": None, "log_mode": "sync"}
-LOG_MODES = ("sync", "background")
+STATE: dict = {"model": None, "metadata": None, "engine": None, "log_mode": "sync", "writer": None}
+LOG_MODES = ("sync", "background", "batch")
 
 # velov_model_info{model_version="..."} 1 : le panneau « Modèle servi » de Grafana lit la version ici.
 MODEL_INFO = Info("velov_model", "Modèle servi par l'API")
@@ -128,7 +129,7 @@ async def lifespan(app: FastAPI):
 
     log_mode = os.getenv("LOG_MODE", "sync")
     if log_mode not in LOG_MODES:
-        raise ValueError(f"LOG_MODE inconnu : {log_mode!r} (sync ou background)")
+        raise ValueError(f"LOG_MODE inconnu : {log_mode!r} (sync, background ou batch)")
     STATE["log_mode"] = log_mode
 
     database_url = os.getenv("DATABASE_URL")
@@ -138,8 +139,13 @@ async def lifespan(app: FastAPI):
             logger.info("Journalisation des prédictions activée (%s)", log_mode)
         except Exception:
             logger.exception("Base de données indisponible : journalisation désactivée")
+    if log_mode == "batch" and STATE["engine"] is not None:
+        STATE["writer"] = storage.BatchWriter(STATE["engine"])
+        STATE["writer"].start()
     yield
-    STATE.update(model=None, metadata=None, engine=None)
+    if STATE["writer"] is not None:
+        STATE["writer"].stop()  # arrêt propre : les lignes encore en file sont écrites
+    STATE.update(model=None, metadata=None, engine=None, writer=None)
 
 
 app = FastAPI(
@@ -213,9 +219,13 @@ def _log(items: list[PredictionRequest], responses: list[PredictionResponse]) ->
 
 def _journal(tasks: BackgroundTasks, items: list[PredictionRequest], responses: list[PredictionResponse]) -> None:
     """sync : le client attend l'INSERT. background : FastAPI l'exécute après l'envoi de la réponse,
-    dans le même process. Le client n'attend plus la base, mais une ligne est perdue si le process
-    meurt entre les deux (compromis mesuré dans docs/extension.md)."""
-    if STATE["log_mode"] == "background":
+    dans le même process. batch : les lignes partent dans une file, un thread les écrit par lots.
+    En background et en batch, le client n'attend plus la base, mais une ligne est perdue si le
+    process meurt avant l'écriture (compromis mesuré dans docs/extension.md)."""
+    if STATE["log_mode"] == "batch":
+        if STATE["writer"] is not None:
+            STATE["writer"].submit(storage.prediction_rows(items, responses))
+    elif STATE["log_mode"] == "background":
         tasks.add_task(_log, items, responses)
     else:
         _log(items, responses)
